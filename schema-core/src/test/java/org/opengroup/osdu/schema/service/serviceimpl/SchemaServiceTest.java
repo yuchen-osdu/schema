@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -37,6 +38,8 @@ import org.opengroup.osdu.schema.logging.AuditLogger;
 import org.opengroup.osdu.schema.model.QueryParams;
 import org.opengroup.osdu.schema.model.SchemaIdentity;
 import org.opengroup.osdu.schema.model.SchemaInfo;
+import org.opengroup.osdu.schema.model.SchemaInfoPage;
+import org.opengroup.osdu.schema.model.SchemaInfoResponse;
 import org.opengroup.osdu.schema.model.SchemaRequest;
 import org.opengroup.osdu.schema.provider.interfaces.messagebus.IMessageBus;
 import org.opengroup.osdu.schema.provider.interfaces.schemainfostore.ISchemaInfoStore;
@@ -60,9 +63,9 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -116,8 +119,10 @@ public class SchemaServiceTest {
 	private Date currDate = new Date();
 
 	@BeforeEach
-	public void setUp() {
+	public void setUp() throws ApplicationException {
 		schemaService.setSchemaResolver(schemaResolver);
+		when(schemaInfoStore.getSchemaInfoPage(any(), any(), anyInt())).thenCallRealMethod();
+		when(schemaInfoStore.getSystemSchemaInfoPage(any(), anyInt())).thenCallRealMethod();
 	}
 
 	@Test
@@ -164,7 +169,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_withPrivateSchema()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, JacksonException {
 		String dataPartitionId = "tenant";
 		String schemaId = "os:wks:well:1.1.1";
 
@@ -199,7 +204,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_SuccessScenario()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, JacksonException {
 		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
 		String schemaId = "os:wks:well:1.1.1";
 
@@ -234,7 +239,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_FailScenario_CleanUpScenario()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, JacksonException {
 		SchemaRequest schReq = getMockSchemaObject_published_InternalScope();
 
 		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
@@ -265,7 +270,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_SharedSchema()
-			throws JsonProcessingException, ApplicationException, BadRequestException, NotFoundException {
+			throws JacksonException, ApplicationException, BadRequestException, NotFoundException {
 		String dataPartitionId = "common";
 
 		SchemaRequest  schReqInt = getMockSchemaObject_published_InternalScope();
@@ -299,7 +304,7 @@ public class SchemaServiceTest {
 	}
 
 	public void testCreateSchema_Private_SchemaAlreadyRegistered()
-			throws JsonProcessingException, ApplicationException, BadRequestException, NotFoundException {
+			throws JacksonException, ApplicationException, BadRequestException, NotFoundException {
 		BadRequestException exception = Assertions.assertThrows(BadRequestException.class,
 				() -> schemaService.createSchema(getMockSchemaObject_published()));
 		assertEquals(SchemaConstants.SCHEMA_ID_EXISTS, exception.getMessage());
@@ -381,7 +386,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_ApplicationException_Entity_PrivateSchema()
-			throws JsonProcessingException, ApplicationException, BadRequestException, NotFoundException {
+			throws JacksonException, ApplicationException, BadRequestException, NotFoundException {
 		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
 		when(schemaInfoStore.isUniqueSystemSchema("os:wks:well:1.1.1")).thenReturn(true);
 		when(schemaInfoStore.isUnique("os:wks:well:1.1.1", "tenant")).thenReturn(true);
@@ -408,7 +413,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_ApplicationException_Authority_PrivateSchema()
-			throws NotFoundException, BadRequestException, ApplicationException, JsonProcessingException {
+			throws NotFoundException, BadRequestException, ApplicationException, JacksonException {
 		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
 		when(schemaInfoStore.isUniqueSystemSchema("os:wks:well:1.1.1")).thenReturn(true);
 		when(schemaInfoStore.isUnique("os:wks:well:1.1.1", "tenant")).thenReturn(true);
@@ -434,7 +439,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_ApplicationException_Source_PrivateSchema()
-			throws JsonProcessingException, ApplicationException, BadRequestException, NotFoundException {
+			throws JacksonException, ApplicationException, BadRequestException, NotFoundException {
 		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
 		when(schemaInfoStore.isUniqueSystemSchema("os:wks:well:1.1.1")).thenReturn(true);
 		when(schemaInfoStore.isUnique("os:wks:well:1.1.1", "tenant")).thenReturn(true);
@@ -460,7 +465,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testCreateSchema_schemaExists()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, JacksonException {
 		String dataPartitionId = "common";
 		String schemaId = "os:wks:well:1.1.1";
 		Mockito.when(headers.getPartitionId()).thenReturn(dataPartitionId);
@@ -474,29 +479,24 @@ public class SchemaServiceTest {
 	}
 
 	@Test
-	public void testUpdateSchema_WithPublishedState() {
-		try {
-			Mockito.when(headers.getPartitionId()).thenReturn("tenant");
-			SchemaRequest schReqPub = getMockSchemaObject_published();
+	public void testUpdateSchema_WithPublishedState() throws ApplicationException, NotFoundException {
+		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
+		SchemaRequest schReqPub = getMockSchemaObject_published();
 
-			Mockito.when(authorityService.checkAndRegisterAuthorityIfNotPresent(
-							schReqPub.getSchemaInfo().getSchemaIdentity().getAuthority()))
-					.thenReturn(true);
-			Mockito.when(sourceService.checkAndRegisterSourceIfNotPresent(
-					schReqPub.getSchemaInfo().getSchemaIdentity().getSource())).thenReturn(true);
-			Mockito.when(entityTypeService.checkAndRegisterEntityTypeIfNotPresent(
-							schReqPub.getSchemaInfo().getSchemaIdentity().getEntityType()))
-					.thenReturn(true);
-			Mockito.when(schemaInfoStore.getSchemaInfo("os:wks:well:1.1.1")).thenReturn(getMockSchemaInfo());
-			schemaService.updateSchema(schReqPub);
-			fail("Should not succeed");
+		Mockito.when(authorityService.checkAndRegisterAuthorityIfNotPresent(
+						schReqPub.getSchemaInfo().getSchemaIdentity().getAuthority()))
+				.thenReturn(true);
+		Mockito.when(sourceService.checkAndRegisterSourceIfNotPresent(
+				schReqPub.getSchemaInfo().getSchemaIdentity().getSource())).thenReturn(true);
+		Mockito.when(entityTypeService.checkAndRegisterEntityTypeIfNotPresent(
+						schReqPub.getSchemaInfo().getSchemaIdentity().getEntityType()))
+				.thenReturn(true);
+		Mockito.when(schemaInfoStore.getSchemaInfo("os:wks:well:1.1.1")).thenReturn(getMockSchemaInfo());
 
-		} catch (BadRequestException e) {
-			verify(messageBus, times(0)).publishMessage( anyString(), anyString());
-			assertEquals(SchemaConstants.SCHEMA_UPDATE_EXCEPTION, e.getMessage());
-		} catch (Exception e) {
-			fail("Should not get different exception");
-		}
+		BadRequestException exception = Assertions.assertThrows(BadRequestException.class,
+				() -> schemaService.updateSchema(schReqPub));
+		verify(messageBus, times(0)).publishMessage(anyString(), anyString());
+		assertEquals(SchemaConstants.SCHEMA_UPDATE_EXCEPTION, exception.getMessage());
 	}
 
 	@Test
@@ -550,35 +550,30 @@ public class SchemaServiceTest {
 	}
 
 	@Test
-	public void testUpdateSchema_withUnregisteredSchema() {
-		try {
-			Mockito.when(headers.getPartitionId()).thenReturn("tenant");
-			when(schemaInfoStore.isUniqueSystemSchema("os:wks:well:1.1.1")).thenReturn(true);
-			when(schemaInfoStore.isUnique("os:wks:well:1.1.1", "tenant")).thenReturn(true);
-			SchemaRequest schReqPub = getMockSchemaObject_published();
-			Mockito.when(authorityService.checkAndRegisterAuthorityIfNotPresent(
-							schReqPub.getSchemaInfo().getSchemaIdentity().getAuthority()))
-					.thenReturn(true);
-			Mockito.when(sourceService.checkAndRegisterSourceIfNotPresent(
-					schReqPub.getSchemaInfo().getSchemaIdentity().getSource())).thenReturn(true);
-			Mockito.when(entityTypeService.checkAndRegisterEntityTypeIfNotPresent(
-							schReqPub.getSchemaInfo().getSchemaIdentity().getEntityType()))
-					.thenReturn(true);
-			Mockito.when(schemaInfoStore.getSchemaInfo("os:wks:well:1.1.1")).thenThrow(NotFoundException.class);
-			schemaService.updateSchema(schReqPub);
-			fail("Should not succeed");
+	public void testUpdateSchema_withUnregisteredSchema() throws ApplicationException, NotFoundException {
+		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
+		when(schemaInfoStore.isUniqueSystemSchema("os:wks:well:1.1.1")).thenReturn(true);
+		when(schemaInfoStore.isUnique("os:wks:well:1.1.1", "tenant")).thenReturn(true);
+		SchemaRequest schReqPub = getMockSchemaObject_published();
+		Mockito.when(authorityService.checkAndRegisterAuthorityIfNotPresent(
+						schReqPub.getSchemaInfo().getSchemaIdentity().getAuthority()))
+				.thenReturn(true);
+		Mockito.when(sourceService.checkAndRegisterSourceIfNotPresent(
+				schReqPub.getSchemaInfo().getSchemaIdentity().getSource())).thenReturn(true);
+		Mockito.when(entityTypeService.checkAndRegisterEntityTypeIfNotPresent(
+						schReqPub.getSchemaInfo().getSchemaIdentity().getEntityType()))
+				.thenReturn(true);
+		Mockito.when(schemaInfoStore.getSchemaInfo("os:wks:well:1.1.1")).thenThrow(NotFoundException.class);
 
-		} catch (BadRequestException e) {
-			verify(messageBus, times(0)).publishMessage( anyString(), anyString());
-			assertEquals(SchemaConstants.SCHEMA_PUT_CREATE_EXCEPTION, e.getMessage());
-		} catch (Exception e) {
-			fail("Should not get different exception");
-		}
+		BadRequestException exception = Assertions.assertThrows(BadRequestException.class,
+				() -> schemaService.updateSchema(schReqPub));
+		verify(messageBus, times(0)).publishMessage(anyString(), anyString());
+		assertEquals(SchemaConstants.SCHEMA_PUT_CREATE_EXCEPTION, exception.getMessage());
 	}
 
 	@Test
 	public void testUpdateSchema_DevelopmentState() throws ApplicationException, NotFoundException, BadRequestException,
-			JSONException, JsonProcessingException {
+			JSONException, JacksonException {
 		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
 		SchemaInfo input = getMockSchemaInfo_development_status();
 		SchemaInfo[] schemaInfoArr = new SchemaInfo [2];
@@ -743,6 +738,30 @@ public class SchemaServiceTest {
 	}
 
 	@Test
+	public void testGetSchemaInfoList_NegativeOffset() throws ApplicationException {
+		QueryParams queryParams = QueryParams.builder().offset(-1).limit(10).build();
+		BadRequestException exception = Assertions.assertThrows(BadRequestException.class,
+				() -> schemaService.getSchemaInfoList(queryParams));
+		assertEquals(SchemaConstants.INVALID_OFFSET, exception.getMessage());
+	}
+
+	@Test
+	public void testGetSchemaInfoList_NegativeLimit() throws ApplicationException {
+		QueryParams queryParams = QueryParams.builder().offset(0).limit(-1).build();
+		BadRequestException exception = Assertions.assertThrows(BadRequestException.class,
+				() -> schemaService.getSchemaInfoList(queryParams));
+		assertEquals(SchemaConstants.INVALID_LIMIT, exception.getMessage());
+	}
+
+	@Test
+	public void testGetSchemaInfoList_LimitAboveMaximum() throws ApplicationException {
+		QueryParams queryParams = QueryParams.builder().offset(0).limit(SchemaConstants.MAX_QUERY_LIMIT + 1).build();
+		BadRequestException exception = Assertions.assertThrows(BadRequestException.class,
+				() -> schemaService.getSchemaInfoList(queryParams));
+		assertEquals(SchemaConstants.INVALID_LIMIT_MAX, exception.getMessage());
+	}
+
+	@Test
 	public void testGetSchemaInfoList_LatestVersion_MajorMinorPatch_NoLatestVersion()
 			throws ApplicationException, NotFoundException, BadRequestException {
 		List<SchemaInfo> schemaInfos = new LinkedList<SchemaInfo>();
@@ -842,6 +861,77 @@ public class SchemaServiceTest {
 	}
 
 	@Test
+	public void testGetSchemaInfoList_UsesStorePageCountsForTotalCount()
+			throws ApplicationException, BadRequestException {
+		QueryParams queryParams = QueryParams.builder().authority("os").limit(10).offset(1).build();
+		List<SchemaInfo> schemaPub = new LinkedList<>(List.of(getMockSchemaInfo()));
+		List<SchemaInfo> schemaInt = new LinkedList<>(List.of(getMockSchemaInfo_INTERNAL_EntityWellBore()));
+
+		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
+		Mockito.doReturn(new SchemaInfoPage(schemaPub, 500))
+				.when(schemaInfoStore).getSystemSchemaInfoPage(queryParams, 11);
+		Mockito.doReturn(new SchemaInfoPage(schemaInt, 300))
+				.when(schemaInfoStore).getSchemaInfoPage(queryParams, "tenant", 11);
+
+		SchemaInfoResponse response = schemaService.getSchemaInfoList(queryParams);
+
+		Assertions.assertEquals(800, response.getTotalCount());
+		Assertions.assertEquals(1, response.getCount());
+		Assertions.assertEquals("os:abc:well:1.1.1", response.getSchemaInfos().get(0).getSchemaIdentity().getId());
+		verify(schemaInfoStore, Mockito.never()).getSystemSchemaInfoList(any());
+		verify(schemaInfoStore, Mockito.never()).getSchemaInfoList(any(), any());
+	}
+
+	@Test
+	public void testGetSchemaInfoList_SharedScope_QueriesOnlySystemPage()
+			throws ApplicationException, BadRequestException {
+		QueryParams queryParams = QueryParams.builder().scope("SHARED").limit(5).build();
+
+		Mockito.doReturn(new SchemaInfoPage(new LinkedList<>(List.of(getMockSchemaInfo())), 42))
+				.when(schemaInfoStore).getSystemSchemaInfoPage(queryParams, 5);
+
+		SchemaInfoResponse response = schemaService.getSchemaInfoList(queryParams);
+
+		Assertions.assertEquals(42, response.getTotalCount());
+		Assertions.assertEquals(1, response.getCount());
+		verify(schemaInfoStore, Mockito.never()).getSchemaInfoPage(any(), any(), anyInt());
+	}
+
+	@Test
+	public void testGetSchemaInfoList_InternalScope_QueriesOnlyTenantPage()
+			throws ApplicationException, BadRequestException {
+		QueryParams queryParams = QueryParams.builder().scope("INTERNAL").limit(5).offset(3).build();
+
+		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
+		Mockito.doReturn(new SchemaInfoPage(new LinkedList<>(), 3))
+				.when(schemaInfoStore).getSchemaInfoPage(queryParams, "tenant", 8);
+
+		SchemaInfoResponse response = schemaService.getSchemaInfoList(queryParams);
+
+		Assertions.assertEquals(3, response.getTotalCount());
+		Assertions.assertEquals(0, response.getCount());
+		verify(schemaInfoStore, Mockito.never()).getSystemSchemaInfoPage(any(), anyInt());
+	}
+
+	@Test
+	public void testGetSchemaInfoList_LatestVersion_DoesNotUseStorePages()
+			throws ApplicationException, BadRequestException {
+		QueryParams queryParams = QueryParams.builder().authority("os").latestVersion(true).limit(10).build();
+
+		Mockito.when(headers.getPartitionId()).thenReturn("tenant");
+		Mockito.when(schemaInfoStore.getSystemSchemaInfoList(queryParams))
+				.thenReturn(new LinkedList<>(List.of(getMockSchemaInfo())));
+		Mockito.when(schemaInfoStore.getSchemaInfoList(queryParams, "tenant"))
+				.thenReturn(new LinkedList<>(List.of(getMockSchemaInfo_Published_InternalScope())));
+
+		SchemaInfoResponse response = schemaService.getSchemaInfoList(queryParams);
+
+		Assertions.assertEquals(response.getSchemaInfos().size(), response.getTotalCount());
+		verify(schemaInfoStore, Mockito.never()).getSystemSchemaInfoPage(any(), anyInt());
+		verify(schemaInfoStore, Mockito.never()).getSchemaInfoPage(any(), any(), anyInt());
+	}
+
+	@Test
 	public void testGetSchemaInfoList_LatestVersion_WithScopeInternal_WithoutAuthority()
 			throws ApplicationException, NotFoundException, BadRequestException {
 		List<SchemaInfo> schemaInfos = new LinkedList<SchemaInfo>();
@@ -936,7 +1026,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testUpsertSchema_SuccessfullUpdate()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonMappingException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, DatabindException, JacksonException {
 
 		SchemaInfo schInfo = getMockSchemaInfo_development_status();
 		SchemaRequest schReq = getMockSchemaObject_Development();
@@ -957,7 +1047,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testUpsertSchema_SuccessfullCreate()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonMappingException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, DatabindException, JacksonException {
 
 		//throw exception while updating the schema
 		SchemaRequest schReq = getMockSchemaObject_Development();
@@ -1019,7 +1109,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testSchemaCreate_Patch_BreakingChanges()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonMappingException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, DatabindException, JacksonException {
 		SchemaRequest schReq = getMockSchemaObject_Development();
 		SchemaInfo[] schemaInfoArr = new SchemaInfo [2];
 		schemaInfoArr[1]=schReq.getSchemaInfo();
@@ -1038,7 +1128,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testSchemaCreate_WhenMajorVersionIsGreater_BreakingChanges()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonMappingException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, DatabindException, JacksonException {
 		SchemaRequest schReq = getMockSchemaObject_Development();
 
 		SchemaInfo latestFoundInSystem = SchemaInfo.builder()
@@ -1064,7 +1154,7 @@ public class SchemaServiceTest {
 
 	@Test
 	public void testSchemaCreate_WhenMajorVersionIsLesser_BreakingChanges()
-			throws ApplicationException, NotFoundException, BadRequestException, JsonMappingException, JsonProcessingException {
+			throws ApplicationException, NotFoundException, BadRequestException, DatabindException, JacksonException {
 		SchemaRequest schReq = getMockSchemaObject_Development();
 
 		SchemaInfo latestFoundInSystem = SchemaInfo.builder()

@@ -26,6 +26,7 @@ import org.opengroup.osdu.schema.logging.AuditLogger;
 import org.opengroup.osdu.schema.model.QueryParams;
 import org.opengroup.osdu.schema.model.SchemaIdentity;
 import org.opengroup.osdu.schema.model.SchemaInfo;
+import org.opengroup.osdu.schema.model.SchemaInfoPage;
 import org.opengroup.osdu.schema.model.SchemaInfoResponse;
 import org.opengroup.osdu.schema.model.SchemaRequest;
 import org.opengroup.osdu.schema.model.SchemaUpsertResponse;
@@ -45,9 +46,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.core.JsonParseException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
+import tools.jackson.core.exc.StreamReadException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
 import com.google.gson.Gson;
 
 import lombok.RequiredArgsConstructor;
@@ -126,7 +127,7 @@ public class SchemaService implements ISchemaService {
      * @param schemaRequest request
      * @return schemaInfo.
      * @throws JSONException
-     * @throws JsonProcessingException
+     * @throws JacksonException
      */
     @Override
     public SchemaInfo createSchema(SchemaRequest schemaRequest) throws ApplicationException, BadRequestException {
@@ -196,10 +197,10 @@ public class SchemaService implements ISchemaService {
      * @param schemaRequest
      * @return schemaInfo.
      * @throws IOException
-     * @throws JsonProcessingException
+     * @throws JacksonException
      * @throws JSONException
-     * @throws JsonMappingException
-     * @throws JsonParseException
+     * @throws DatabindException
+     * @throws StreamReadException
      */
     @Override
     public SchemaInfo updateSchema(SchemaRequest schemaRequest) throws ApplicationException, BadRequestException {
@@ -281,28 +282,35 @@ public class SchemaService implements ISchemaService {
             throws BadRequestException, ApplicationException {
 
         List<SchemaInfo> schemaList = new LinkedList<>();
+        long totalCount = 0;
 
+        validatePagination(queryParams);
         latestVersionMajorMinorFiltersCheck(queryParams);
+
+        boolean latestVersion = queryParams.getLatestVersion() != null && queryParams.getLatestVersion();
+        // Latest-version grouping needs every match, so only the plain listing is paged in the store.
+        int maxItems = (int) Math.min((long) queryParams.getOffset() + queryParams.getLimit(), Integer.MAX_VALUE);
 
         if (queryParams.getScope() != null) {
 
             if (queryParams.getScope().equalsIgnoreCase(SchemaScope.SHARED.toString())) {
-                getSchemaInfos(queryParams, schemaList, true);
+                totalCount += getSchemaInfos(queryParams, schemaList, true, latestVersion, maxItems);
             }
 
             else if (queryParams.getScope().equalsIgnoreCase(SchemaScope.INTERNAL.toString())) {
-                getSchemaInfos(queryParams, schemaList, false);
+                totalCount += getSchemaInfos(queryParams, schemaList, false, latestVersion, maxItems);
             }
         } else {
             // Fetch all the system schemas satisfying this query parameters
-            getSchemaInfos(queryParams, schemaList, true);
+            totalCount += getSchemaInfos(queryParams, schemaList, true, latestVersion, maxItems);
             // Fetch all the private schemas satisfying the query parameters and add
             // to the list of system schemas.
-            getSchemaInfos(queryParams, schemaList, false);
+            totalCount += getSchemaInfos(queryParams, schemaList, false, latestVersion, maxItems);
         }
 
-        if (queryParams.getLatestVersion() != null && queryParams.getLatestVersion()) {
+        if (latestVersion) {
             schemaList = getLatestVersionSchemaList(schemaList);
+            totalCount = schemaList.size();
         }
 
         Comparator<SchemaInfo> compareByCreatedDate = (s1,s2) -> s1.getDateCreated().compareTo(s2.getDateCreated());
@@ -319,7 +327,7 @@ public class SchemaService implements ISchemaService {
                     .collect(Collectors.toList()));
         }
         return SchemaInfoResponse.builder().schemaInfos(schemaFinalList).count(schemaFinalList.size())
-                .offset(queryParams.getOffset()).totalCount(schemaList.size()).build();
+                .offset(queryParams.getOffset()).totalCount((int) totalCount).build();
     }
 
     @Override
@@ -363,13 +371,31 @@ public class SchemaService implements ISchemaService {
         return this.upsertSchemaInternal(schemaRequest, true);
     }
 
-    private void getSchemaInfos(QueryParams queryParams, List<SchemaInfo> schemaList, Boolean isSystemSchema)
-            throws ApplicationException {
-        if (isSystemSchema) {
-            schemaInfoStore.getSystemSchemaInfoList(queryParams).forEach(schemaList::add);
-        } else {
-            String tenant = headers.getPartitionId();
-            schemaInfoStore.getSchemaInfoList(queryParams, tenant).forEach(schemaList::add);
+    private long getSchemaInfos(QueryParams queryParams, List<SchemaInfo> schemaList, Boolean isSystemSchema,
+            boolean latestVersion, int maxItems) throws ApplicationException {
+        if (latestVersion) {
+            List<SchemaInfo> schemaInfos = isSystemSchema
+                    ? schemaInfoStore.getSystemSchemaInfoList(queryParams)
+                    : schemaInfoStore.getSchemaInfoList(queryParams, headers.getPartitionId());
+            schemaList.addAll(schemaInfos);
+            return schemaInfos.size();
+        }
+        SchemaInfoPage page = isSystemSchema
+                ? schemaInfoStore.getSystemSchemaInfoPage(queryParams, maxItems)
+                : schemaInfoStore.getSchemaInfoPage(queryParams, headers.getPartitionId(), maxItems);
+        schemaList.addAll(page.getSchemaInfos());
+        return page.getTotalCount();
+    }
+
+    private void validatePagination(QueryParams queryParams) throws BadRequestException {
+        if (queryParams.getOffset() < 0) {
+            throw new BadRequestException(SchemaConstants.INVALID_OFFSET);
+        }
+        if (queryParams.getLimit() < 0) {
+            throw new BadRequestException(SchemaConstants.INVALID_LIMIT);
+        }
+        if (queryParams.getLimit() > SchemaConstants.MAX_QUERY_LIMIT) {
+            throw new BadRequestException(SchemaConstants.INVALID_LIMIT_MAX);
         }
     }
 
